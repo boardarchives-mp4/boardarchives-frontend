@@ -11,4 +11,6 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "./src"),
     },
   },
+  // The email server (pnpm server) runs separately in development.
+  server: { proxy: { "/api": "http://localhost:3001" } },
 })
