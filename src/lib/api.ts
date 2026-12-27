@@ -2,7 +2,7 @@
  * Client for the API described in openapi.yaml. Types mirror its schemas.
  * In development, Vite proxies /v1 to the backend (see vite.config.ts).
  */
-const BASE = (import.meta.env.VITE_API_URL ?? "/v1").replace(/\/$/, "")
+const BASE = (import.meta.env.VITE_API_URL || "/v1").replace(/\/$/, "")
 
 // ---- Schemas ---------------------------------------------------------------
 

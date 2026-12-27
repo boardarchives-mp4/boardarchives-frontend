@@ -1,0 +1,78 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; never cancel one that is already running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Gives the path the site is served from: "/<repo>" on github.io, or ""
+      # with a custom domain.
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      # Both values end up in the public bundle, so they are variables, not secrets.
+      - name: Check configuration
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+        run: |
+          [ -n "$VITE_API_URL" ] || echo "::warning::VITE_API_URL is not set: API calls will fail, GitHub Pages has no backend"
+          [ -n "$VITE_TURNSTILE_SITE_KEY" ] || echo "::warning::VITE_TURNSTILE_SITE_KEY is not set: using Cloudflare's always-passing test key"
+
+      - name: Build
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: pnpm build --base "$BASE_PATH/"
+
+      # Pages has no rewrites, so /moderation needs its own copy of the page.
+      - name: Add the /moderation page
+        run: |
+          mkdir dist/moderation
+          cp dist/index.html dist/moderation/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
