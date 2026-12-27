@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   AtSignIcon,
   Loader2Icon,
@@ -9,12 +9,14 @@ import {
 } from "lucide-react"
 
 import { PostDialog } from "@/components/post-dialog"
+import { Turnstile, type TurnstileHandle } from "@/components/turnstile"
 import { VideoDialog } from "@/components/video-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MAX_POSTS, postMeta, visibleCells, type Post } from "@/lib/posts"
 import { submitPosts, type SubmitStatus } from "@/lib/submit"
+import { useBoards } from "@/lib/use-boards"
 
 export function App() {
   const [username, setUsername] = useState("")
@@ -26,7 +28,11 @@ export function App() {
   const [watchIndex, setWatchIndex] = useState<number | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [status, setStatus] = useState<SubmitStatus>({ step: "idle" })
-  const busy = status.step === "compressing" || status.step === "sending"
+  const [consent, setConsent] = useState(false)
+  const [token, setToken] = useState<string | null>(null)
+  const turnstile = useRef<TurnstileHandle>(null)
+  const boards = useBoards()
+  const busy = !["idle", "done", "error"].includes(status.step)
 
   const filled = posts.filter(Boolean).length
   const usernameValid = /^[A-Za-z0-9._]{1,30}$/.test(username)
@@ -46,14 +52,22 @@ export function App() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSubmitted(true)
-    if (busy || !usernameValid || filled === 0) return
+    if (busy || !usernameValid || filled === 0 || !consent || !token) return
     try {
-      await submitPosts(username, posts, setStatus)
+      await submitPosts(username, posts, token, setStatus)
+      // Start over, so the same videos can't be sent twice by accident.
+      for (const p of posts) if (p) URL.revokeObjectURL(p.videoUrl)
+      setPosts(Array(MAX_POSTS).fill(null))
+      setConsent(false)
+      setSubmitted(false)
     } catch (error) {
       setStatus({
         step: "error",
         message: error instanceof Error ? error.message : String(error),
       })
+    } finally {
+      // Turnstile tokens are single-use: get a fresh one for a new attempt.
+      turnstile.current?.reset()
     }
   }
 
@@ -97,6 +111,28 @@ export function App() {
           ))}
         </div>
 
+        <div className="grid gap-3">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+              className="mt-0.5 size-4 accent-primary"
+              aria-invalid={(submitted && !consent) || undefined}
+            />
+            <span className={submitted && !consent ? "text-destructive" : ""}>
+              I have the rights to these videos and the consent of the people in
+              them.
+            </span>
+          </label>
+          <Turnstile ref={turnstile} onToken={setToken} />
+          {submitted && !token && (
+            <p className="text-xs text-destructive">
+              Complete the anti-spam check above
+            </p>
+          )}
+        </div>
+
         <div className="flex items-center justify-between gap-4">
           <p
             className={
@@ -124,6 +160,7 @@ export function App() {
         onOpenChange={(o) => !o && setOpenIndex(null)}
         index={dialogIndex}
         post={posts[dialogIndex]}
+        boards={boards}
         onSave={(p) => setPost(dialogIndex, p)}
         onClear={() => setPost(dialogIndex, null)}
       />
@@ -224,16 +261,18 @@ function StatusLine({ status }: { status: SubmitStatus }) {
     case "idle":
       return null
     case "compressing":
+    case "uploading":
       return (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          Compressing video {status.current}/{status.total} “{status.name}” —{" "}
+          {status.step === "compressing" ? "Compressing" : "Uploading"} video{" "}
+          {status.current}/{status.total} “{status.name}” —{" "}
           {Math.round(status.progress * 100)}%
         </p>
       )
-    case "sending":
+    case "finishing":
       return (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          Uploading and sending…
+          Finishing…
         </p>
       )
     case "done":
@@ -242,7 +281,7 @@ function StatusLine({ status }: { status: SubmitStatus }) {
           className="text-sm text-green-600 dark:text-green-500"
           aria-live="polite"
         >
-          Sent! Thanks for your submission.
+          Sent! Your videos are in the review queue.
         </p>
       )
     case "error":

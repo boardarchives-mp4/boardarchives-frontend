@@ -11,6 +11,6 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "./src"),
     },
   },
-  // The email server (pnpm server) runs separately in development.
-  server: { proxy: { "/api": "http://localhost:3001" } },
+  // The backend (openapi.yaml) runs separately in development.
+  server: { proxy: { "/v1": "http://localhost:8080" } },
 })

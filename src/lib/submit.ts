@@ -1,31 +1,44 @@
-import type { Post, SubmissionData } from "@/lib/posts"
+import {
+  completeUpload,
+  createUpload,
+  putFile,
+  type UploadVideo,
+} from "@/lib/api"
+import type { Post } from "@/lib/posts"
 
 export type SubmitStatus =
   | { step: "idle" }
   | {
-      step: "compressing"
+      step: "compressing" | "uploading"
       current: number
       total: number
       name: string
       progress: number
     }
-  | { step: "sending" }
+  | { step: "finishing" }
   | { step: "done" }
   | { step: "error"; message: string }
 
+const MAX_SIZE = 300_000_000 // CreateUploadRequest size_bytes maximum
+const ALLOWED_TYPES = ["video/mp4", "video/quicktime"] as const
+
+/**
+ * Compresses every video, declares the submission (one Turnstile token for
+ * all videos), PUTs each file to its presigned URL, then confirms each one.
+ */
 export async function submitPosts(
   username: string,
   posts: (Post | null)[],
+  turnstileToken: string,
   onStatus: (status: SubmitStatus) => void
 ) {
-  const filled = posts.flatMap((p, i) => (p ? [{ post: p, slot: i + 1 }] : []))
-  const form = new FormData()
-  const data: SubmissionData = { username, posts: [] }
-  const used = new Set<string>()
+  const filled = posts.filter((p): p is Post => p !== null)
   // Loaded on demand: the encoder is large and only needed at submit time.
   const { compressVideo } = await import("@/lib/compress")
 
-  for (const [n, { post, slot }] of filled.entries()) {
+  const files: Blob[] = []
+  const videos: UploadVideo[] = []
+  for (const [n, post] of filled.entries()) {
     const status = {
       step: "compressing",
       current: n + 1,
@@ -36,56 +49,58 @@ export async function submitPosts(
     const compressed = await compressVideo(post.video, (progress) =>
       onStatus({ ...status, progress })
     )
-
     const blob = compressed ?? post.video
-    const ext = compressed ? "mp4" : extension(post.video.name)
-    const file = uniqueName(fileSafe(post.name), ext, used)
+    const type = contentType(blob, post.video.name)
+    if (!type)
+      throw new Error(`“${post.name}”: only MP4 and MOV videos are accepted`)
+    if (blob.size > MAX_SIZE)
+      throw new Error(`“${post.name}” is too large (max 300 MB)`)
 
-    form.append("videos", blob, file)
-    data.posts.push({
-      slot,
-      name: post.name,
+    files.push(blob)
+    videos.push({
+      content_type: type,
+      size_bytes: blob.size,
+      boulder_name: post.name,
       grade: post.grade,
-      board: post.board,
+      board_id: post.board.id,
       angle: post.angle,
-      file,
-      compressed: compressed !== null,
-      originalSize: post.video.size,
-      size: blob.size,
     })
   }
 
-  form.append("data", JSON.stringify(data))
-  onStatus({ step: "sending" })
+  const created = await createUpload({
+    instagram_username: username,
+    videos,
+    turnstile_token: turnstileToken,
+    consent: true,
+  })
 
-  const res = await fetch("/api/submit", { method: "POST", body: form })
-  if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    throw new Error(body?.error ?? `Server error (${res.status})`)
+  for (const [n, { upload }] of created.videos.entries()) {
+    const status = {
+      step: "uploading",
+      current: n + 1,
+      total: filled.length,
+      name: filled[n].name,
+    } as const
+    onStatus({ ...status, progress: 0 })
+    await putFile(upload, files[n], (progress) =>
+      onStatus({ ...status, progress })
+    )
   }
+
+  onStatus({ step: "finishing" })
+  for (const { video_id } of created.videos)
+    await completeUpload(video_id, created.upload_token)
   onStatus({ step: "done" })
 }
 
-/** Keeps the boulder name readable, only dropping characters filesystems reject. */
-function fileSafe(name: string) {
-  const safe = name
-    .replace(/[/\\:*?"<>|\p{Cc}]/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\.+/, "")
-  return safe.slice(0, 100) || "boulder"
-}
-
-function extension(filename: string) {
-  const match = /\.([A-Za-z0-9]{1,5})$/.exec(filename)
-  return match ? match[1].toLowerCase() : "mp4"
-}
-
-/** Two boulders with the same name become "Name.mp4" and "Name (2).mp4". */
-function uniqueName(base: string, ext: string, used: Set<string>) {
-  let name = `${base}.${ext}`
-  for (let i = 2; used.has(name.toLowerCase()); i++)
-    name = `${base} (${i}).${ext}`
-  used.add(name.toLowerCase())
-  return name
+function contentType(blob: Blob, filename: string) {
+  const type = (ALLOWED_TYPES as readonly string[]).includes(blob.type)
+    ? blob.type
+    : // Some browsers leave File.type empty; fall back on the extension.
+      /\.mp4$/i.test(filename)
+      ? "video/mp4"
+      : /\.mov$/i.test(filename)
+        ? "video/quicktime"
+        : null
+  return type as UploadVideo["content_type"] | null
 }

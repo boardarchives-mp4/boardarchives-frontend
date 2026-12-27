@@ -1,12 +1,6 @@
-export const BOARDS = ["Kilterboard", "Moonboard"] as const
-export type Board = (typeof BOARDS)[number]
+import type { Board } from "@/lib/api"
 
-// Only the Kilterboard is adjustable; Moonboard posts carry no angle.
-export const ANGLE_MIN = 0
-export const ANGLE_MAX = 70
-export const ANGLE_DEFAULT = 40
-
-// Font scale with V-scale equivalents, as shown on both board apps.
+// Font scale with V-scale equivalents. Must match the Grade enum in openapi.yaml.
 export const GRADES = [
   "4/V0",
   "5/V1",
@@ -35,7 +29,7 @@ export type Post = {
   name: string
   grade: string
   board: Board
-  angle: number | null // null for Moonboard
+  angle: number | null // null when the board has no angle
   video: File
   /** blob: URL for `video`; owned by the grid, revoked when replaced. */
   videoUrl: string
@@ -57,23 +51,7 @@ export function visibleCells(posts: (Post | null)[]) {
 }
 
 export function postMeta(post: Post) {
-  return [post.grade, post.angle !== null && `${post.angle}°`, post.board]
+  return [post.grade, post.angle !== null && `${post.angle}°`, post.board.name]
     .filter(Boolean)
     .join(" · ")
-}
-
-/** What the server receives as the `data` field, alongside one file per post. */
-export type SubmissionData = {
-  username: string
-  posts: {
-    slot: number
-    name: string
-    grade: string
-    board: string
-    angle: number | null
-    file: string
-    compressed: boolean
-    originalSize: number
-    size: number
-  }[]
 }

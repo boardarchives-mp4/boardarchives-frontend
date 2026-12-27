@@ -19,15 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  ANGLE_DEFAULT,
-  ANGLE_MAX,
-  ANGLE_MIN,
-  BOARDS,
-  GRADES,
-  type Board,
-  type Post,
-} from "@/lib/posts"
+import type { Board } from "@/lib/api"
+import type { Boards } from "@/lib/use-boards"
+import { GRADES, type Post } from "@/lib/posts"
 
 type Draft = {
   name: string
@@ -41,7 +35,7 @@ const emptyDraft: Draft = {
   name: "",
   grade: null,
   board: null,
-  angle: String(ANGLE_DEFAULT),
+  angle: "",
   video: null,
 }
 
@@ -50,6 +44,7 @@ type Props = {
   onOpenChange: (open: boolean) => void
   post: Post | null
   index: number
+  boards: Boards
   onSave: (post: Post) => void
   onClear: () => void
 }
@@ -72,28 +67,33 @@ export function PostDialog({ open, onOpenChange, ...props }: Props) {
 function PostForm({
   post,
   index,
+  boards,
   onSave,
   onClear,
   onClose,
 }: Omit<Props, "open" | "onOpenChange"> & { onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(
-    post ? { ...post, angle: String(post.angle ?? ANGLE_DEFAULT) } : emptyDraft
+    post ? { ...post, angle: String(post.angle ?? "") } : emptyDraft
   )
+  const range = draft.board?.angle ?? null
   const [submitted, setSubmitted] = useState(false)
 
   const errors = {
     name: !draft.name.trim(),
     grade: !draft.grade,
     board: !draft.board,
-    angle: draft.board === "Kilterboard" && parseAngle(draft.angle) === null,
+    angle: range !== null && parseAngle(draft.angle, range) === null,
     video: !draft.video,
   }
   const show = (field: keyof typeof errors) => submitted && errors[field]
 
-  const angleEnabled = draft.board === "Kilterboard"
-
   function setBoard(board: Board) {
-    setDraft((d) => ({ ...d, board }))
+    setDraft((d) => ({
+      ...d,
+      board,
+      // Keep a typed angle when switching between boards that have one.
+      angle: board.angle ? d.angle || String(board.angle.default) : "",
+    }))
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -104,7 +104,7 @@ function PostForm({
       name: draft.name.trim(),
       grade: draft.grade!,
       board: draft.board!,
-      angle: angleEnabled ? parseAngle(draft.angle) : null,
+      angle: range ? parseAngle(draft.angle, range) : null,
       video: draft.video!,
       // Reuse the existing URL if the video wasn't changed.
       videoUrl:
@@ -120,7 +120,7 @@ function PostForm({
       <DialogHeader>
         <DialogTitle>Bloc #{index + 1}</DialogTitle>
         <DialogDescription>
-          All fields are required. Angle applies to Kilterboard only.
+          All fields are required. Angle applies only to adjustable boards.
         </DialogDescription>
       </DialogHeader>
 
@@ -136,21 +136,41 @@ function PostForm({
       </Field>
 
       <Field label="Board" error={show("board")}>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup">
-          {BOARDS.map((b) => (
-            <Button
-              key={b}
+        <Select
+          value={draft.board?.id ?? null}
+          items={boards.items.map((b) => ({ value: b.id, label: b.name }))}
+          onValueChange={(id) => {
+            const board = boards.items.find((b) => b.id === id)
+            if (board) setBoard(board)
+          }}
+          disabled={boards.items.length === 0}
+        >
+          <SelectTrigger
+            className="w-full"
+            aria-invalid={show("board") || undefined}
+          >
+            <SelectValue placeholder={boardPlaceholder(boards)} />
+          </SelectTrigger>
+          <SelectContent>
+            {boards.items.map((b) => (
+              <SelectItem key={b.id} value={b.id}>
+                {b.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {boards.error && (
+          <p className="text-xs text-destructive">
+            {boards.error}{" "}
+            <button
               type="button"
-              role="radio"
-              aria-checked={draft.board === b}
-              variant={draft.board === b ? "default" : "outline"}
-              aria-invalid={show("board") || undefined}
-              onClick={() => setBoard(b)}
+              className="underline underline-offset-2"
+              onClick={boards.reload}
             >
-              {b}
-            </Button>
-          ))}
-        </div>
+              Retry
+            </button>
+          </p>
+        )}
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
@@ -179,19 +199,19 @@ function PostForm({
           label="Angle (°)"
           htmlFor="angle"
           error={
-            show("angle") && `Whole number from ${ANGLE_MIN} to ${ANGLE_MAX}`
+            show("angle") && `Whole number from ${range?.min} to ${range?.max}`
           }
         >
           <Input
             id="angle"
             type="number"
             inputMode="numeric"
-            min={ANGLE_MIN}
-            max={ANGLE_MAX}
+            min={range?.min}
+            max={range?.max}
             step={1}
-            value={angleEnabled ? draft.angle : ""}
-            placeholder={angleEnabled ? undefined : "Kilterboard only"}
-            disabled={!angleEnabled}
+            value={range ? draft.angle : ""}
+            placeholder={range ? undefined : "Not adjustable"}
+            disabled={!range}
             onChange={(e) => setDraft({ ...draft, angle: e.target.value })}
             aria-invalid={show("angle") || undefined}
           />
@@ -264,8 +284,17 @@ function Field({
   )
 }
 
-function parseAngle(value: string): number | null {
+function parseAngle(
+  value: string,
+  range: { min: number; max: number }
+): number | null {
   if (!/^\d+$/.test(value.trim())) return null
   const n = Number(value)
-  return n >= ANGLE_MIN && n <= ANGLE_MAX ? n : null
+  return n >= range.min && n <= range.max ? n : null
+}
+
+function boardPlaceholder(boards: Boards) {
+  if (boards.loading) return "Loading boards…"
+  if (boards.error) return "Boards unavailable"
+  return "Select board"
 }

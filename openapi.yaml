@@ -1,0 +1,1048 @@
+openapi: 3.0.3
+
+info:
+  title: Video Submission API
+  version: 0.1.0
+  description: |
+    Anonymous users submit videos, moderators review them, and approved videos
+    are published to Instagram.
+
+    ## Upload flow
+    A submission groups up to 20 videos sent together by one Instagram user.
+    1. `GET /boards` lists the boards a video can be tagged with.
+    2. `POST /uploads` creates the submission and returns one presigned R2 URL
+       per video, plus an upload token valid for all of them.
+    3. The browser sends each file to its URL with `PUT`.
+    4. `POST /uploads/{videoId}/complete` checks a file and queues processing.
+    5. `GET /uploads/{videoId}` lets the uploader follow the status.
+
+    ## Video lifecycle
+    `pending_upload` → `processing` → `pending_review` → `approved` →
+    `publishing` → `published`
+
+    Other outcomes:
+    - `expired`: the upload was never completed.
+    - `rejected`: a moderator declined the video.
+    - `processing_failed` / `publishing_failed`: a job ran out of retries.
+    - `removed`: taken down after a request.
+
+servers:
+  - url: http://localhost:8080/v1
+    description: Local development
+  - url: https://api.example.com/v1
+    description: Production (placeholder)
+
+tags:
+  - name: Boards
+    description: Public reference data.
+  - name: Uploads
+    description: Anonymous video submission.
+  - name: Takedowns
+    description: Public removal requests.
+  - name: Auth
+    description: Moderator sessions.
+  - name: Moderation
+    description: Review queue. Requires a moderator session.
+
+# Moderator session by default. Public operations override this.
+security:
+  - sessionCookie: []
+
+paths:
+  /boards:
+    get:
+      tags: [Boards]
+      operationId: listBoards
+      summary: List the boards
+      description: In display order. Short enough to need no pagination.
+      security: []
+      responses:
+        '200':
+          description: All boards.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BoardList'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /uploads:
+    post:
+      tags: [Uploads]
+      operationId: createUpload
+      summary: Create a submission and request presigned upload URLs
+      description: |
+        Verifies the Turnstile token, applies rate limits and creates one
+        video in `pending_upload` per entry of `videos`. No file goes through
+        this API.
+
+        Turnstile tokens are single-use, which is why all videos of a
+        submission are declared in one call.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUploadRequest'
+      responses:
+        '201':
+          description: Upload authorised.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateUploadResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Turnstile verification failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: A declared file size is over the limit.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /uploads/{videoId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      tags: [Uploads]
+      operationId: getUploadStatus
+      summary: Get the status of a submission
+      security:
+        - uploadToken: []
+      responses:
+        '200':
+          description: Current status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /uploads/{videoId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [Uploads]
+      operationId: completeUpload
+      summary: Confirm that the file was uploaded
+      description: |
+        Checks that the object exists in R2 and matches the declared size, then
+        sets the status to `processing` and queues the job in one transaction.
+
+        Safe to retry: if the upload was already completed, the current status
+        is returned and no second job is created.
+      security:
+        - uploadToken: []
+      responses:
+        '202':
+          description: Accepted for processing, or already completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The file is missing from storage, its size differs from the
+            declared one, or the upload has expired.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /takedown-requests:
+    post:
+      tags: [Takedowns]
+      operationId: createTakedownRequest
+      summary: Ask for a published video to be removed
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTakedownRequest'
+      responses:
+        '202':
+          description: Request received.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Turnstile verification failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Log in as a moderator
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: Session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Moderator'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: End the current session
+      responses:
+        '204':
+          description: Logged out.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentModerator
+      summary: Get the logged-in moderator
+      responses:
+        '200':
+          description: Current moderator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Moderator'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/videos:
+    get:
+      tags: [Moderation]
+      operationId: listVideos
+      summary: List videos
+      description: Oldest first, so the review queue is handled in order.
+      parameters:
+        - name: status
+          in: query
+          description: Status to filter on.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/VideoStatus'
+            default: pending_review
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of videos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/videos/{videoId}:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    get:
+      tags: [Moderation]
+      operationId: getVideo
+      summary: Get a video with its preview URL
+      responses:
+        '200':
+          description: Video details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/videos/{videoId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [Moderation]
+      operationId: approveVideo
+      summary: Approve a video and queue it for Instagram
+      description: Only allowed from `pending_review`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRequest'
+      responses:
+        '202':
+          description: Approved and queued for publishing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/videos/{videoId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [Moderation]
+      operationId: rejectVideo
+      summary: Reject a video
+      description: Only allowed from `pending_review`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectRequest'
+      responses:
+        '200':
+          description: Rejected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/videos/{videoId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/VideoId'
+    post:
+      tags: [Moderation]
+      operationId: retryVideo
+      summary: Retry the failed step
+      description: Only allowed from `processing_failed` or `publishing_failed`.
+      responses:
+        '202':
+          description: Job queued again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/takedown-requests:
+    get:
+      tags: [Moderation]
+      operationId: listTakedownRequests
+      summary: List removal requests
+      parameters:
+        - name: status
+          in: query
+          description: Status to filter on.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/TakedownStatus'
+            default: open
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TakedownPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/takedown-requests/{takedownId}/resolve:
+    parameters:
+      - name: takedownId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Moderation]
+      operationId: resolveTakedownRequest
+      summary: Close a removal request
+      description: |
+        Records the decision. With `removed`, the linked video is set to
+        `removed` and its stored files are deleted. A moderator deletes the
+        Instagram post by hand first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveTakedownRequest'
+      responses:
+        '200':
+          description: Request closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Takedown'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+components:
+  securitySchemes:
+    uploadToken:
+      type: apiKey
+      in: header
+      name: X-Upload-Token
+      description: Secret returned once by `POST /uploads`. Valid for that video only.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Moderator session set by `POST /auth/login`.
+
+  parameters:
+    VideoId:
+      name: videoId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the previous page.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    BadRequest:
+      description: The request is invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Credentials are missing or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidState:
+      description: |
+        Not allowed in the current status, for example because another
+        moderator has already handled it.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limit reached.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnexpectedError:
+      description: Unexpected error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    CreateUploadRequest:
+      type: object
+      required: [instagram_username, videos, turnstile_token, consent]
+      properties:
+        instagram_username:
+          type: string
+          pattern: '^[A-Za-z0-9._]{1,30}$'
+          description: Without the leading `@`. Credited in the caption.
+          example: alex.climbs
+        videos:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/UploadVideo'
+        message:
+          type: string
+          maxLength: 500
+          description: Optional note or suggested caption for the moderators.
+        turnstile_token:
+          type: string
+          maxLength: 2048
+        consent:
+          type: boolean
+          enum: [true]
+          description: |
+            The uploader confirms having the rights to the video and the
+            consent of the people in it.
+
+    UploadVideo:
+      type: object
+      required: [content_type, size_bytes, boulder_name, grade, board_id, angle]
+      properties:
+        content_type:
+          type: string
+          enum: [video/mp4, video/quicktime]
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 300000000
+          description: Exact file size. It is part of the upload signature.
+          example: 48210332
+        boulder_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Burden of Dreams
+        grade:
+          $ref: '#/components/schemas/Grade'
+        board_id:
+          type: string
+          description: The `id` of a board from `GET /boards`.
+          example: kilterboard
+        angle:
+          type: integer
+          nullable: true
+          description: |
+            Wall angle in degrees. Required, within the board's range, when the
+            board has an `angle`; must be null otherwise.
+          example: 40
+
+    CreateUploadResponse:
+      type: object
+      required: [submission_id, upload_token, videos]
+      properties:
+        submission_id:
+          type: string
+          format: uuid
+        upload_token:
+          type: string
+          description: |
+            Send as `X-Upload-Token` for every video of the submission. It
+            cannot be retrieved again.
+        videos:
+          type: array
+          description: In the same order as the request's `videos`.
+          items:
+            type: object
+            required: [video_id, upload]
+            properties:
+              video_id:
+                type: string
+                format: uuid
+              upload:
+                $ref: '#/components/schemas/PresignedUpload'
+
+    Grade:
+      type: string
+      description: Font grade with its V-scale equivalent.
+      enum:
+        - 4/V0
+        - 5/V1
+        - 5+/V2
+        - 6A/V3
+        - 6A+/V3
+        - 6B/V4
+        - 6B+/V4
+        - 6C/V5
+        - 6C+/V5
+        - 7A/V6
+        - 7A+/V7
+        - 7B/V8
+        - 7B+/V8
+        - 7C/V9
+        - 7C+/V10
+        - 8A/V11
+        - 8A+/V12
+        - 8B/V13
+        - 8B+/V14
+        - 8C/V15
+        - 8C+/V16
+
+    Board:
+      type: object
+      required: [id, name, angle]
+      properties:
+        id:
+          type: string
+          description: Stable slug.
+          example: kilterboard
+        name:
+          type: string
+          example: Kilterboard
+        angle:
+          type: object
+          nullable: true
+          description: Null for boards that carry no angle.
+          required: [min, max, default]
+          properties:
+            min:
+              type: integer
+              example: 0
+            max:
+              type: integer
+              example: 70
+            default:
+              type: integer
+              example: 40
+
+    BoardList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Board'
+          example:
+            - { id: kilterboard, name: Kilterboard, angle: { min: 0, max: 70, default: 40 } }
+            - { id: moonboard, name: Moonboard, angle: null }
+            - { id: personal, name: Personal, angle: null }
+            - { id: outdoor, name: Outdoor, angle: null }
+
+    PresignedUpload:
+      type: object
+      required: [url, method, headers, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+        method:
+          type: string
+          enum: [PUT]
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: |
+            Headers to send unchanged with the file. `Content-Length` is also
+            signed, but the browser sets it itself.
+          example:
+            Content-Type: video/mp4
+        expires_at:
+          type: string
+          format: date-time
+
+    UploadStatus:
+      type: object
+      required: [video_id, status]
+      properties:
+        video_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: |
+            Simplified status for the uploader. `in_review` covers everything
+            between processing and publication. `failed` means the file could
+            not be processed.
+          enum: [pending_upload, processing, in_review, published, rejected, failed, expired, removed]
+        instagram_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Set once published.
+
+    CreateTakedownRequest:
+      type: object
+      required: [instagram_url, reason, turnstile_token]
+      properties:
+        instagram_url:
+          type: string
+          format: uri
+          maxLength: 500
+        reason:
+          type: string
+          enum: [i_am_in_the_video, copyright, harassment, illegal_content, other]
+        details:
+          type: string
+          maxLength: 2000
+        contact_email:
+          type: string
+          format: email
+          description: Optional, only used to reply to the request.
+        turnstile_token:
+          type: string
+          maxLength: 2048
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          maxLength: 256
+
+    Moderator:
+      type: object
+      required: [id, email, display_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+
+    VideoStatus:
+      type: string
+      enum:
+        - pending_upload
+        - processing
+        - pending_review
+        - approved
+        - publishing
+        - published
+        - rejected
+        - expired
+        - processing_failed
+        - publishing_failed
+        - removed
+
+    Video:
+      type: object
+      required:
+        - id
+        - submission_id
+        - status
+        - instagram_username
+        - boulder_name
+        - grade
+        - board
+        - angle
+        - size_bytes
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        submission_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/VideoStatus'
+        instagram_username:
+          type: string
+        boulder_name:
+          type: string
+        grade:
+          $ref: '#/components/schemas/Grade'
+        board:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+        angle:
+          type: integer
+          nullable: true
+        message:
+          type: string
+          nullable: true
+          description: Note left by the uploader, shared by the submission's videos.
+        size_bytes:
+          type: integer
+          format: int64
+        duration_seconds:
+          type: number
+          format: double
+          nullable: true
+          description: Known after processing, like `width` and `height`.
+        width:
+          type: integer
+          nullable: true
+        height:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    VideoDetail:
+      allOf:
+        - $ref: '#/components/schemas/Video'
+        - type: object
+          properties:
+            preview_url:
+              type: string
+              format: uri
+              nullable: true
+              description: Short-lived signed URL. Null until processed or after deletion.
+            caption:
+              type: string
+              nullable: true
+              description: Caption used on Instagram.
+            instagram_url:
+              type: string
+              format: uri
+              nullable: true
+            reviewed_by:
+              type: string
+              format: uuid
+              nullable: true
+              description: ID of the moderator who decided.
+            reviewed_at:
+              type: string
+              format: date-time
+              nullable: true
+            rejection_reason:
+              type: string
+              nullable: true
+              description: One of the `RejectionReason` values, or null.
+            rejection_note:
+              type: string
+              nullable: true
+            last_error:
+              type: string
+              nullable: true
+              description: Why the last job failed.
+
+    VideoPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Video'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Null on the last page.
+
+    ApproveRequest:
+      type: object
+      required: [caption]
+      properties:
+        caption:
+          type: string
+          maxLength: 2200
+          description: Instagram caption. Can be empty.
+
+    RejectionReason:
+      type: string
+      enum: [off_topic, low_quality, privacy, harassment, copyright, illegal_content, spam, other]
+
+    RejectRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/RejectionReason'
+        note:
+          type: string
+          maxLength: 1000
+          description: Internal note, never shown to the uploader.
+
+    TakedownStatus:
+      type: string
+      enum: [open, removed, declined]
+
+    Takedown:
+      type: object
+      required: [id, status, instagram_url, reason, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/TakedownStatus'
+        video_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null if the URL matches no known video.
+        instagram_url:
+          type: string
+          format: uri
+        reason:
+          type: string
+        details:
+          type: string
+          nullable: true
+        contact_email:
+          type: string
+          format: email
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    TakedownPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Takedown'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Null on the last page.
+
+    ResolveTakedownRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [removed, declined]
+        note:
+          type: string
+          maxLength: 1000
+
+    Problem:
+      type: object
+      description: Error in RFC 9457 format.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: Stable identifier that the frontend can switch on.
+          example: /problems/file-missing
+        title:
+          type: string
+          example: The uploaded file was not found
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+        errors:
+          type: array
+          description: Field errors, for validation failures.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string

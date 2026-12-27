@@ -1,14 +1,30 @@
-import { StrictMode } from "react"
+import { lazy, StrictMode, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 
 import "./index.css"
 import App from "./App.tsx"
 import { ThemeProvider } from "@/components/theme-provider.tsx"
 
+// Loaded separately, so the public page doesn't download the moderator code.
+const ModerationApp = lazy(() =>
+  import("@/moderation/moderation-app.tsx").then((m) => ({
+    default: m.ModerationApp,
+  }))
+)
+
+// The host must serve index.html for /moderation too (Vite does in development).
+const isModeration = /^\/moderation\/?$/.test(location.pathname)
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>
-      <App />
+      {isModeration ? (
+        <Suspense>
+          <ModerationApp />
+        </Suspense>
+      ) : (
+        <App />
+      )}
     </ThemeProvider>
   </StrictMode>
 )
