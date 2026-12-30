@@ -14,6 +14,9 @@ importers:
       '@fontsource-variable/geist':
         specifier: ^6.0.0
         version: 6.0.0
+      '@fontsource/vt323':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@tailwindcss/vite':
         specifier: ^4
         version: 4.3.5(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
@@ -317,6 +320,9 @@ packages:
 
   '@fontsource-variable/geist@6.0.0':
     resolution: {integrity: sha512-c4kbxQHB3wrKnYqGk1TiaSLDe6UifVRBAEGjAYRHBBqNdTQDjC2CMbC7YWqkvpXh04NjxXfNAV1/8SoQZ0gQQg==}
+
+  '@fontsource/vt323@6.0.1':
+    resolution: {integrity: sha512-wVEohTVUIodupBol6shOeU1nDyWMEI95WCbix+KSvRVIX2kuylCPgp9/zmvWWvyL08HxNRSeCM8Eol1MOyhmYQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2215,6 +2221,8 @@ snapshots:
 
   '@fontsource-variable/geist@6.0.0': {}
 
+  '@fontsource/vt323@6.0.1': {}
+
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -2578,8 +2586,8 @@ snapshots:
 
   acorn@8.19.2: {}
 
-  ajv-formats@2.1.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@2.1.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@6.15.1:
@@ -2669,7 +2677,7 @@ snapshots:
   conf@10.2.0:
     dependencies:
       ajv: 8.20.0
-      ajv-formats: 2.1.1(ajv@8.20.0)
+      ajv-formats: 2.1.1
       atomically: 1.7.0
       debounce-fn: 4.0.0
       dot-prop: 6.0.1

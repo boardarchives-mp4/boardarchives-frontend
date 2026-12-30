@@ -20,7 +20,7 @@ const isModeration =
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider>
+    <ThemeProvider defaultTheme="dark">
       {isModeration ? (
         <Suspense>
           <ModerationApp />

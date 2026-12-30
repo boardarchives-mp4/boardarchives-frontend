@@ -1,0 +1,151 @@
+/*
+ * VHS theme for shadcn/ui (Tailwind v4, CSS variables).
+ * Enable with <html class="dark vhs">. Remove "vhs" to go back.
+ */
+
+/* 1. Tokens: every shadcn component reads these */
+:root.vhs {
+  color-scheme: dark;
+  --radius: 0rem;
+
+  --background: oklch(0.16 0.05 290);
+  --foreground: oklch(0.95 0.02 310);
+  --card: oklch(0.2 0.06 290);
+  --card-foreground: oklch(0.95 0.02 310);
+  --popover: oklch(0.2 0.06 290);
+  --popover-foreground: oklch(0.95 0.02 310);
+
+  --primary: oklch(0.72 0.23 345); /* hot pink */
+  --primary-foreground: oklch(0.16 0.05 290);
+  --secondary: oklch(0.32 0.1 290);
+  --secondary-foreground: oklch(0.95 0.02 310);
+  --muted: oklch(0.26 0.06 290);
+  --muted-foreground: oklch(0.76 0.06 300);
+  --accent: oklch(0.36 0.09 215);
+  --accent-foreground: oklch(0.94 0.06 200);
+  --destructive: oklch(0.7 0.2 25);
+
+  --border: oklch(0.46 0.13 300);
+  --input: oklch(0.46 0.13 300);
+  --ring: oklch(0.85 0.14 200); /* cyan */
+
+  --chart-1: oklch(0.72 0.23 345);
+  --chart-2: oklch(0.85 0.14 200);
+  --chart-3: oklch(0.88 0.17 95);
+  --chart-4: oklch(0.65 0.22 300);
+  --chart-5: oklch(0.75 0.17 50);
+
+  --sidebar: oklch(0.18 0.055 290);
+  --sidebar-foreground: oklch(0.95 0.02 310);
+  --sidebar-primary: oklch(0.72 0.23 345);
+  --sidebar-primary-foreground: oklch(0.16 0.05 290);
+  --sidebar-accent: oklch(0.36 0.09 215);
+  --sidebar-accent-foreground: oklch(0.94 0.06 200);
+  --sidebar-border: oklch(0.46 0.13 300);
+  --sidebar-ring: oklch(0.85 0.14 200);
+
+  /* Effect controls */
+  --vhs-pink: oklch(0.65 0.27 350);
+  --vhs-cyan: oklch(0.85 0.14 200);
+  --vhs-scanlines: 0.2; /* 0 = off */
+  --vhs-split: 0.045em; /* color bleed on headings */
+}
+
+/* 2. Type: VCR lettering for display text only, so body copy stays readable */
+.vhs :is(
+  h1, h2, h3,
+  [data-slot="card-title"],
+  [data-slot="dialog-title"],
+  [data-slot="alert-dialog-title"],
+  [data-slot="sheet-title"]
+) {
+  font-family: "VT323", ui-monospace, monospace;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-shadow:
+    calc(var(--vhs-split) * -1) 0 var(--vhs-pink),
+    var(--vhs-split) 0 var(--vhs-cyan);
+}
+
+.vhs h1 {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.vhs :is(
+  [data-slot="card-title"],
+  [data-slot="dialog-title"],
+  [data-slot="alert-dialog-title"],
+  [data-slot="sheet-title"]
+) {
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.vhs :is([data-slot="button"], [data-slot="badge"]) {
+  font-family: "VT323", ui-monospace, monospace;
+  font-size: 1.125rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* 3. Misaligned color channels around surfaces */
+.vhs :is(
+  [data-slot="card"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"]
+) {
+  border: 1px solid var(--border);
+  box-shadow:
+    -3px 0 0 -1px var(--vhs-pink),
+    3px 0 0 -1px var(--vhs-cyan);
+}
+
+/* 4. Full-screen tape overlay; never intercepts clicks.
+   Sits below dialogs (z-50), so videos play and get reviewed without effects. */
+.vhs body::before,
+.vhs body::after {
+  content: "";
+  position: fixed;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.vhs body::before {
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgb(0 0 0 / var(--vhs-scanlines)) 0 1px,
+      transparent 1px 3px
+    ),
+    radial-gradient(ellipse at center, transparent 65%, rgb(0 0 0 / 0.35));
+}
+
+/* Slow tracking band rolling down the screen */
+.vhs body::after {
+  inset: 0 0 auto;
+  height: 12vh;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(255 255 255 / 0.05) 45%,
+    rgb(255 255 255 / 0.1) 50%,
+    transparent
+  );
+  transform: translateY(-100%);
+  animation: vhs-tracking 9s linear infinite;
+}
+
+@keyframes vhs-tracking {
+  to {
+    transform: translateY(100vh);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vhs body::after {
+    display: none;
+  }
+}
