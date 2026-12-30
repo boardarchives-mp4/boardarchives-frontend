@@ -2,7 +2,7 @@ import { cn } from "cn"
 
 import { humanize } from "@/lib/api"
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
+const dateFormat = new Intl.DateTimeFormat("fr-FR", {
   dateStyle: "medium",
   timeStyle: "short",
 })
@@ -10,8 +10,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 export const formatDate = (iso: string) => dateFormat.format(new Date(iso))
 
 export function formatSize(bytes: number) {
-  if (bytes < 1e6) return `${Math.round(bytes / 1e3)} kB`
-  return `${(bytes / 1e6).toFixed(1)} MB`
+  if (bytes < 1e6) return `${Math.round(bytes / 1e3)}\u00a0ko`
+  return `${(bytes / 1e6).toFixed(1).replace(".", ",")}\u00a0Mo`
 }
 
 export function formatDuration(seconds: number) {

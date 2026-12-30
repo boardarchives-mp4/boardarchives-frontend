@@ -57,11 +57,11 @@ function Player({
       <div className="flex justify-end gap-2">
         <Button variant="destructive" onClick={onDelete}>
           <Trash2Icon data-icon="inline-start" />
-          Delete
+          Supprimer
         </Button>
         <Button variant="outline" onClick={onEdit}>
           <PencilIcon data-icon="inline-start" />
-          Edit
+          Modifier
         </Button>
       </div>
     </>

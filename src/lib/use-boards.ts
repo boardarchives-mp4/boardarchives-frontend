@@ -24,7 +24,7 @@ export function useBoards(): Boards {
         setItems(boards)
         setError(null)
       })
-      .catch(() => !cancelled && setError("Couldn't load boards."))
+      .catch(() => !cancelled && setError("Impossible de charger les boards."))
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true

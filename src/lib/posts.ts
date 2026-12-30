@@ -27,7 +27,7 @@ export const GRADES = [
 
 export type Post = {
   name: string
-  grade: string
+  grade: string | null // optional
   board: Board
   angle: number | null // null when the board has no angle
   video: File

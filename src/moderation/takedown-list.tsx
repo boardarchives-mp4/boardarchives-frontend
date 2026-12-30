@@ -58,7 +58,7 @@ export function TakedownList({
       {list.error && <p className="text-sm text-destructive">{list.error}</p>}
       {!list.loading && !list.error && list.items.length === 0 && (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          No {status} requests.
+          Aucune demande avec ce statut.
         </p>
       )}
 
@@ -94,11 +94,11 @@ export function TakedownList({
                     variant="outline"
                     onClick={() => setVideoId(t.video_id!)}
                   >
-                    View video
+                    Voir la vidéo
                   </Button>
                 ) : (
                   <span className="text-xs text-muted-foreground">
-                    Matches no known video
+                    Ne correspond à aucune vidéo connue
                   </span>
                 )}
                 {t.status === "open" && (
@@ -111,7 +111,7 @@ export function TakedownList({
                         setResolving({ takedown: t, decision: "declined" })
                       }
                     >
-                      Decline
+                      Rejeter
                     </Button>
                     <Button
                       size="sm"
@@ -120,13 +120,13 @@ export function TakedownList({
                         setResolving({ takedown: t, decision: "removed" })
                       }
                     >
-                      Remove video
+                      Retirer la vidéo
                     </Button>
                   </>
                 )}
                 {t.resolved_at && (
                   <span className="ml-auto text-xs text-muted-foreground">
-                    Resolved {formatDate(t.resolved_at)}
+                    Traitée le {formatDate(t.resolved_at)}
                   </span>
                 )}
               </div>
@@ -145,7 +145,7 @@ export function TakedownList({
           {list.loading && (
             <Loader2Icon data-icon="inline-start" className="animate-spin" />
           )}
-          Load more
+          Afficher plus
         </Button>
       )}
 
@@ -233,16 +233,16 @@ function ResolveForm({
     <form onSubmit={handleSubmit} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
-          {remove ? "Remove the video?" : "Decline request?"}
+          {remove ? "Retirer la vidéo\u00a0?" : "Rejeter la demande\u00a0?"}
         </DialogTitle>
         <DialogDescription>
           {remove
-            ? "Delete the Instagram post by hand first. This then marks the video as removed and deletes its stored files."
-            : "The video stays published."}
+            ? "Supprimez d’abord la publication Instagram à la main. La vidéo sera ensuite marquée comme retirée et ses fichiers stockés seront supprimés."
+            : "La vidéo reste publiée."}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-1.5">
-        <Label htmlFor="resolve-note">Note (optional)</Label>
+        <Label htmlFor="resolve-note">Note</Label>
         <Textarea
           id="resolve-note"
           value={note}
@@ -253,7 +253,7 @@ function ResolveForm({
       {error && <p className="text-sm text-destructive">{error}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+          Annuler
         </Button>
         <Button
           type="submit"
@@ -263,7 +263,7 @@ function ResolveForm({
           {busy && (
             <Loader2Icon data-icon="inline-start" className="animate-spin" />
           )}
-          {remove ? "Remove video" : "Decline"}
+          {remove ? "Retirer la vidéo" : "Rejeter"}
         </Button>
       </DialogFooter>
     </form>

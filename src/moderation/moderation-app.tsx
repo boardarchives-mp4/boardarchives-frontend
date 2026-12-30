@@ -52,7 +52,7 @@ export function ModerationApp() {
         <Centered>
           <p className="text-sm text-destructive">{session.message}</p>
           <Button variant="outline" onClick={() => location.reload()}>
-            Retry
+            Réessayer
           </Button>
         </Centered>
       )
@@ -95,7 +95,9 @@ function LoginForm({ onLogin }: { onLogin: (m: Moderator) => void }) {
       onLogin(await login(email.trim(), password))
     } catch (err) {
       const e = err as ApiError
-      setError(e.status === 401 ? "Wrong email or password" : e.message)
+      setError(
+        e.status === 401 ? "E-mail ou mot de passe incorrect" : e.message
+      )
       setBusy(false)
     }
   }
@@ -105,10 +107,10 @@ function LoginForm({ onLogin }: { onLogin: (m: Moderator) => void }) {
       <form onSubmit={handleSubmit} className="grid w-full max-w-xs gap-4">
         <div>
           <h1 className="text-xl font-semibold">boardarchives.mp4</h1>
-          <p className="text-sm text-muted-foreground">Moderator login</p>
+          <p className="text-sm text-muted-foreground">Connexion modérateur</p>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="email">E-mail</Label>
           <Input
             id="email"
             type="email"
@@ -119,7 +121,7 @@ function LoginForm({ onLogin }: { onLogin: (m: Moderator) => void }) {
           />
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="password">Password</Label>
+          <Label htmlFor="password">Mot de passe</Label>
           <Input
             id="password"
             type="password"
@@ -139,7 +141,7 @@ function LoginForm({ onLogin }: { onLogin: (m: Moderator) => void }) {
           {busy && (
             <Loader2Icon data-icon="inline-start" className="animate-spin" />
           )}
-          Log in
+          Se connecter
         </Button>
       </form>
     </Centered>
@@ -147,8 +149,8 @@ function LoginForm({ onLogin }: { onLogin: (m: Moderator) => void }) {
 }
 
 const TABS = [
-  { id: "videos", label: "Videos" },
-  { id: "takedowns", label: "Takedown requests" },
+  { id: "videos", label: "Vidéos" },
+  { id: "takedowns", label: "Demandes de retrait" },
 ] as const
 
 function Dashboard({
@@ -179,7 +181,7 @@ function Dashboard({
         </div>
         <Button variant="outline" size="sm" onClick={handleLogout}>
           <LogOutIcon data-icon="inline-start" />
-          Log out
+          Se déconnecter
         </Button>
       </header>
 

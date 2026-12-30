@@ -16,13 +16,13 @@ export type UploadVideo = {
   content_type: "video/mp4" | "video/quicktime"
   size_bytes: number
   boulder_name: string
-  grade: string
+  grade?: string | null
   board_id: string
   angle: number | null
 }
 
 export type CreateUploadRequest = {
-  instagram_username: string
+  instagram_username?: string | null
   videos: UploadVideo[]
   message?: string
   turnstile_token: string
@@ -77,9 +77,9 @@ export type Video = {
   id: string
   submission_id: string
   status: VideoStatus
-  instagram_username: string
+  instagram_username?: string | null
   boulder_name: string
-  grade: string
+  grade?: string | null
   board: { id: string; name: string }
   angle: number | null
   message?: string | null
@@ -169,7 +169,7 @@ async function request<T>(
       credentials: "include",
     })
   } catch {
-    throw new ApiError(0, "network", "Can't reach the server")
+    throw new ApiError(0, "network", "Impossible de joindre le serveur")
   }
   if (!res.ok) throw await toError(res)
   if (res.status === 204 || res.headers.get("Content-Length") === "0")
@@ -182,11 +182,11 @@ async function toError(res: Response) {
   const body = await res.json().catch(() => null)
   const retry = res.headers.get("Retry-After")
   let message: string =
-    body?.detail ?? body?.title ?? `Server error (${res.status})`
+    body?.detail ?? body?.title ?? `Erreur du serveur (${res.status})`
   if (res.status === 429)
     message = retry
-      ? `Too many requests, try again in ${retry} s`
-      : "Too many requests, try again later"
+      ? `Trop de requêtes, réessayez dans ${retry}\u00a0s`
+      : "Trop de requêtes, réessayez plus tard"
   return new ApiError(
     res.status,
     body?.type ?? "about:blank",
@@ -234,10 +234,16 @@ export function putFile(
       xhr.status >= 200 && xhr.status < 300
         ? resolve()
         : reject(
-            new ApiError(xhr.status, "upload", `Upload failed (${xhr.status})`)
+            new ApiError(
+              xhr.status,
+              "upload",
+              `Échec de l’envoi (${xhr.status})`
+            )
           )
     xhr.onerror = () =>
-      reject(new ApiError(0, "network", "Upload failed, check your connection"))
+      reject(
+        new ApiError(0, "network", "Échec de l’envoi, vérifiez votre connexion")
+      )
     xhr.send(file)
   })
 }
@@ -294,6 +300,36 @@ export const resolveTakedown = (
     json: { decision, note: note || undefined },
   })
 
-/** "pending_review" → "Pending review" */
+/** French labels for the statuses and reasons of the API. */
+const LABELS: Record<string, string> = {
+  // Video statuses
+  pending_review: "À valider",
+  processing: "En traitement",
+  approved: "Approuvée",
+  publishing: "En cours de publication",
+  published: "Publiée",
+  processing_failed: "Échec du traitement",
+  publishing_failed: "Échec de la publication",
+  rejected: "Refusée",
+  pending_upload: "En attente d’envoi",
+  expired: "Expirée",
+  removed: "Retirée",
+  // Takedown statuses
+  open: "Ouverte",
+  declined: "Rejetée",
+  // Rejection and takedown reasons
+  off_topic: "Hors sujet",
+  low_quality: "Mauvaise qualité",
+  privacy: "Vie privée",
+  i_am_in_the_video: "Je suis dans la vidéo",
+  harassment: "Harcèlement",
+  copyright: "Droits d’auteur",
+  illegal_content: "Contenu illégal",
+  spam: "Spam",
+  other: "Autre",
+}
+
+/** "pending_review" → "À valider"; unknown values are only made readable. */
 export const humanize = (value: string) =>
+  LABELS[value] ??
   value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ")

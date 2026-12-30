@@ -112,7 +112,7 @@ function Review({
       if (e.status === 401) return onUnauthorized()
       setActionError(
         e.status === 409
-          ? `${e.message} It may have been handled by another moderator.`
+          ? `${e.message} La vidéo a peut-être été traitée par un autre modérateur.`
           : e.message
       )
       // Show the current state, which may have changed under us.
@@ -125,7 +125,7 @@ function Review({
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Video</DialogTitle>
+          <DialogTitle>Vidéo</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-destructive">{loadError}</p>
       </>
@@ -134,7 +134,7 @@ function Review({
   if (!video)
     return (
       <div className="flex justify-center py-16">
-        <DialogTitle className="sr-only">Loading video</DialogTitle>
+        <DialogTitle className="sr-only">Chargement de la vidéo</DialogTitle>
         <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
       </div>
     )
@@ -158,15 +158,20 @@ function Review({
           <StatusBadge status={video.status} />
         </div>
         <DialogDescription>
-          {meta} ·{" "}
-          <a
-            href={`https://www.instagram.com/${video.instagram_username}/`}
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-2"
-          >
-            @{video.instagram_username}
-          </a>
+          {meta}
+          {video.instagram_username && (
+            <>
+              {" · "}
+              <a
+                href={`https://www.instagram.com/${video.instagram_username}/`}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2"
+              >
+                @{video.instagram_username}
+              </a>
+            </>
+          )}
         </DialogDescription>
       </DialogHeader>
 
@@ -179,13 +184,13 @@ function Review({
         />
       ) : (
         <p className="rounded-lg bg-muted py-10 text-center text-sm text-muted-foreground">
-          No preview available
+          Aucun aperçu disponible
         </p>
       )}
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <Detail label="Submitted">{formatDate(video.created_at)}</Detail>
-        <Detail label="File">
+        <Detail label="Envoyée le">{formatDate(video.created_at)}</Detail>
+        <Detail label="Fichier">
           {[
             formatSize(video.size_bytes),
             video.width && video.height && `${video.width}×${video.height}`,
@@ -201,10 +206,10 @@ function Review({
           </Detail>
         )}
         {video.reviewed_at && (
-          <Detail label="Reviewed">{formatDate(video.reviewed_at)}</Detail>
+          <Detail label="Traitée le">{formatDate(video.reviewed_at)}</Detail>
         )}
         {video.rejection_reason && (
-          <Detail label="Rejected for">
+          <Detail label="Motif du refus">
             {humanize(video.rejection_reason)}
             {video.rejection_note && ` — ${video.rejection_note}`}
           </Detail>
@@ -217,12 +222,12 @@ function Review({
               rel="noreferrer"
               className="inline-flex items-center gap-1 underline underline-offset-2"
             >
-              View post <ExternalLinkIcon className="size-3" />
+              Voir la publication <ExternalLinkIcon className="size-3" />
             </a>
           </Detail>
         )}
         {video.last_error && (
-          <Detail label="Last error">
+          <Detail label="Dernière erreur">
             <span className="text-destructive">{video.last_error}</span>
           </Detail>
         )}
@@ -230,7 +235,7 @@ function Review({
 
       {reviewable && mode === "view" && (
         <div className="grid gap-1.5">
-          <Label htmlFor="caption">Instagram caption</Label>
+          <Label htmlFor="caption">Légende Instagram</Label>
           <Textarea
             id="caption"
             value={caption}
@@ -247,7 +252,7 @@ function Review({
       {reviewable && mode === "reject" && (
         <div className="grid gap-3">
           <div className="grid gap-1.5">
-            <Label>Reason</Label>
+            <Label>Motif</Label>
             <Select
               value={reason}
               onValueChange={(v) => setReason(v as RejectionReason)}
@@ -257,7 +262,7 @@ function Review({
               }))}
             >
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select reason" />
+                <SelectValue placeholder="Choisir un motif" />
               </SelectTrigger>
               <SelectContent>
                 {REJECTION_REASONS.map((r) => (
@@ -269,13 +274,13 @@ function Review({
             </Select>
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="note">Internal note (optional)</Label>
+            <Label htmlFor="note">Note interne</Label>
             <Textarea
               id="note"
               value={note}
               maxLength={1000}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Never shown to the uploader"
+              placeholder="Jamais montrée à l’auteur de l’envoi"
             />
           </div>
         </div>
@@ -297,14 +302,14 @@ function Review({
                 onClick={() => setMode("reject")}
               >
                 <XIcon data-icon="inline-start" />
-                Reject…
+                Refuser…
               </Button>
               <Button
                 disabled={busy}
                 onClick={() => run(() => approveVideo(video.id, caption))}
               >
                 <BusyIcon busy={busy} icon={<CheckIcon />} />
-                Approve and publish
+                Approuver et publier
               </Button>
             </>
           )}
@@ -315,7 +320,7 @@ function Review({
                 disabled={busy}
                 onClick={() => setMode("view")}
               >
-                Back
+                Retour
               </Button>
               <Button
                 variant="destructive"
@@ -323,7 +328,7 @@ function Review({
                 onClick={() => run(() => rejectVideo(video.id, reason!, note))}
               >
                 <BusyIcon busy={busy} icon={<XIcon />} />
-                Reject
+                Refuser
               </Button>
             </>
           )}
@@ -333,10 +338,10 @@ function Review({
               onClick={() => run(() => retryVideo(video.id))}
             >
               <BusyIcon busy={busy} />
-              Retry{" "}
+              Relancer{" "}
               {video.status === "processing_failed"
-                ? "processing"
-                : "publishing"}
+                ? "le traitement"
+                : "la publication"}
             </Button>
           )}
         </DialogFooter>
@@ -368,5 +373,7 @@ function BusyIcon({ busy, icon }: { busy: boolean; icon?: React.ReactNode }) {
 
 function defaultCaption(v: VideoDetail) {
   const angle = v.angle !== null ? ` @ ${v.angle}°` : ""
-  return `${v.boulder_name} (${v.grade}) on ${v.board.name}${angle}\n🎥 @${v.instagram_username}`
+  const grade = v.grade ? ` (${v.grade})` : ""
+  const credit = v.instagram_username ? `\n🎥 @${v.instagram_username}` : ""
+  return `${v.boulder_name}${grade} sur ${v.board.name}${angle}${credit}`
 }

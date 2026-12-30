@@ -80,7 +80,6 @@ function PostForm({
 
   const errors = {
     name: !draft.name.trim(),
-    grade: !draft.grade,
     board: !draft.board,
     angle: range !== null && parseAngle(draft.angle, range) === null,
     video: !draft.video,
@@ -102,7 +101,7 @@ function PostForm({
     if (Object.values(errors).some(Boolean)) return
     onSave({
       name: draft.name.trim(),
-      grade: draft.grade!,
+      grade: draft.grade,
       board: draft.board!,
       angle: range ? parseAngle(draft.angle, range) : null,
       video: draft.video!,
@@ -120,16 +119,17 @@ function PostForm({
       <DialogHeader>
         <DialogTitle>Bloc #{index + 1}</DialogTitle>
         <DialogDescription>
-          All fields are required. Angle applies only to adjustable boards.
+          Tous les champs sont obligatoires, sauf la cotation. L’angle ne
+          concerne que les boards inclinables.
         </DialogDescription>
       </DialogHeader>
 
-      <Field label="Boulder name" htmlFor="name" error={show("name")}>
+      <Field label="Nom du bloc" htmlFor="name" error={show("name")}>
         <Input
           id="name"
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          placeholder="e.g. Burden of Dreams"
+          placeholder="ex. Burden of Dreams"
           aria-invalid={show("name") || undefined}
           autoComplete="off"
         />
@@ -167,25 +167,23 @@ function PostForm({
               className="underline underline-offset-2"
               onClick={boards.reload}
             >
-              Retry
+              Réessayer
             </button>
           </p>
         )}
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Grade" error={show("grade")}>
+        <Field label="Cotation">
           <Select
             value={draft.grade}
             onValueChange={(v) => setDraft({ ...draft, grade: v })}
           >
-            <SelectTrigger
-              className="w-full"
-              aria-invalid={show("grade") || undefined}
-            >
-              <SelectValue placeholder="Select grade" />
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Sans cotation" />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value={null}>Sans cotation</SelectItem>
               {GRADES.map((g) => (
                 <SelectItem key={g} value={g}>
                   {g}
@@ -199,7 +197,7 @@ function PostForm({
           label="Angle (°)"
           htmlFor="angle"
           error={
-            show("angle") && `Whole number from ${range?.min} to ${range?.max}`
+            show("angle") && `Nombre entier de ${range?.min} à ${range?.max}`
           }
         >
           <Input
@@ -210,7 +208,7 @@ function PostForm({
             max={range?.max}
             step={1}
             value={range ? draft.angle : ""}
-            placeholder={range ? undefined : "Not adjustable"}
+            placeholder={range ? undefined : "Non inclinable"}
             disabled={!range}
             onChange={(e) => setDraft({ ...draft, angle: e.target.value })}
             aria-invalid={show("angle") || undefined}
@@ -218,7 +216,7 @@ function PostForm({
         </Field>
       </div>
 
-      <Field label="Video" htmlFor="video" error={show("video")}>
+      <Field label="Vidéo" htmlFor="video" error={show("video")}>
         <Input
           id="video"
           type="file"
@@ -246,13 +244,13 @@ function PostForm({
               onClose()
             }}
           >
-            Clear post
+            Effacer
           </Button>
         )}
         <Button type="button" variant="outline" onClick={() => onClose()}>
-          Cancel
+          Annuler
         </Button>
-        <Button type="submit">Save</Button>
+        <Button type="submit">Enregistrer</Button>
       </DialogFooter>
     </form>
   )
@@ -277,7 +275,7 @@ function Field({
       {children}
       {error && (
         <p className="text-xs text-destructive">
-          {typeof error === "string" ? error : "Required"}
+          {typeof error === "string" ? error : "Obligatoire"}
         </p>
       )}
     </div>
@@ -294,7 +292,7 @@ function parseAngle(
 }
 
 function boardPlaceholder(boards: Boards) {
-  if (boards.loading) return "Loading boards…"
-  if (boards.error) return "Boards unavailable"
-  return "Select board"
+  if (boards.loading) return "Chargement des boards…"
+  if (boards.error) return "Boards indisponibles"
+  return "Sélectionner…"
 }

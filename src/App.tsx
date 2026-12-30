@@ -35,7 +35,9 @@ export function App() {
   const busy = !["idle", "done", "error"].includes(status.step)
 
   const filled = posts.filter(Boolean).length
-  const usernameValid = /^[A-Za-z0-9._]{1,30}$/.test(username)
+  // Optional, but must be valid when given.
+  const usernameValid =
+    username === "" || /^[A-Za-z0-9._]{1,30}$/.test(username)
 
   function openSlot(i: number) {
     setDialogIndex(i)
@@ -54,7 +56,7 @@ export function App() {
     setSubmitted(true)
     if (busy || !usernameValid || filled === 0 || !consent || !token) return
     try {
-      await submitPosts(username, posts, token, setStatus)
+      await submitPosts(username || null, posts, token, setStatus)
       // Start over, so the same videos can't be sent twice by accident.
       for (const p of posts) if (p) URL.revokeObjectURL(p.videoUrl)
       setPosts(Array(MAX_POSTS).fill(null))
@@ -77,14 +79,16 @@ export function App() {
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
         <div className="grid gap-1.5">
-          <Label htmlFor="username">Instagram username</Label>
+          <Label htmlFor="username">
+            Nom d’utilisateur Instagram (ou rien si tu préfères être incognito)
+          </Label>
           <div className="relative">
             <AtSignIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="username"
               value={username}
               onChange={(e) => setUsername(e.target.value.replace(/^@/, ""))}
-              placeholder="username"
+              placeholder="pseudo"
               className="pl-8"
               autoComplete="off"
               autoCapitalize="none"
@@ -94,7 +98,8 @@ export function App() {
           </div>
           {submitted && !usernameValid && (
             <p className="text-xs text-destructive">
-              Enter a valid Instagram username (letters, numbers, . and _)
+              Saisissez un nom d’utilisateur Instagram valide (lettres,
+              chiffres, . et _) ou laissez le champ vide
             </p>
           )}
         </div>
@@ -121,14 +126,14 @@ export function App() {
               aria-invalid={(submitted && !consent) || undefined}
             />
             <span className={submitted && !consent ? "text-destructive" : ""}>
-              I have the rights to these videos and the consent of the people in
-              them.
+              Je détiens les droits sur ces vidéos et j’ai le consentement des
+              personnes qui y figurent.
             </span>
           </label>
           <Turnstile ref={turnstile} onToken={setToken} />
           {submitted && !token && (
             <p className="text-xs text-destructive">
-              Complete the anti-spam check above
+              Effectuez la vérification anti-spam ci-dessus
             </p>
           )}
         </div>
@@ -142,14 +147,14 @@ export function App() {
             }
           >
             {filled === 0
-              ? "Add at least one post"
-              : `${filled} / ${MAX_POSTS} posts`}
+              ? "Ajoutez au moins une publication"
+              : `${filled} / ${MAX_POSTS} publications`}
           </p>
           <Button type="submit" size="lg" disabled={busy}>
             {busy && (
               <Loader2Icon data-icon="inline-start" className="animate-spin" />
             )}
-            Submit
+            Envoyer
           </Button>
         </div>
         <StatusLine status={status} />
@@ -202,7 +207,7 @@ function Tile({
         type="button"
         onClick={onEdit}
         className={`${tile} ${focus}`}
-        aria-label="Add post"
+        aria-label="Ajouter une publication"
       >
         <PlusIcon className="absolute top-1/2 left-1/2 size-6 -translate-1/2 text-muted-foreground transition-transform group-hover:scale-110" />
       </button>
@@ -215,7 +220,7 @@ function Tile({
         type="button"
         onClick={onWatch}
         className={`absolute inset-0 ${focus} focus-visible:ring-inset`}
-        aria-label={`Watch ${post.name}`}
+        aria-label={`Regarder ${post.name}`}
       >
         <video
           src={`${post.videoUrl}#t=0.1`}
@@ -236,7 +241,7 @@ function Tile({
           size="icon-sm"
           variant="secondary"
           onClick={onEdit}
-          aria-label={`Edit ${post.name}`}
+          aria-label={`Modifier ${post.name}`}
           className="shadow-sm"
         >
           <PencilIcon />
@@ -246,7 +251,7 @@ function Tile({
           size="icon-sm"
           variant="secondary"
           onClick={onDelete}
-          aria-label={`Delete ${post.name}`}
+          aria-label={`Supprimer ${post.name}`}
           className="text-destructive shadow-sm hover:bg-destructive hover:text-white"
         >
           <Trash2Icon />
@@ -264,15 +269,15 @@ function StatusLine({ status }: { status: SubmitStatus }) {
     case "uploading":
       return (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {status.step === "compressing" ? "Compressing" : "Uploading"} video{" "}
-          {status.current}/{status.total} “{status.name}” —{" "}
-          {Math.round(status.progress * 100)}%
+          {status.step === "compressing" ? "Compression" : "Envoi"} de la vidéo{" "}
+          {status.current}/{status.total} «&nbsp;{status.name}&nbsp;» —{" "}
+          {Math.round(status.progress * 100)}&nbsp;%
         </p>
       )
     case "finishing":
       return (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          Finishing…
+          Finalisation…
         </p>
       )
     case "done":
@@ -281,7 +286,7 @@ function StatusLine({ status }: { status: SubmitStatus }) {
           className="text-sm text-green-600 dark:text-green-500"
           aria-live="polite"
         >
-          Sent! Your videos are in the review queue.
+          Envoyé&nbsp;! Vos vidéos sont en attente de validation.
         </p>
       )
     case "error":

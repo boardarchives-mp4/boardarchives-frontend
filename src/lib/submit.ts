@@ -27,7 +27,7 @@ const ALLOWED_TYPES = ["video/mp4", "video/quicktime"] as const
  * all videos), PUTs each file to its presigned URL, then confirms each one.
  */
 export async function submitPosts(
-  username: string,
+  username: string | null,
   posts: (Post | null)[],
   turnstileToken: string,
   onStatus: (status: SubmitStatus) => void
@@ -52,9 +52,13 @@ export async function submitPosts(
     const blob = compressed ?? post.video
     const type = contentType(blob, post.video.name)
     if (!type)
-      throw new Error(`“${post.name}”: only MP4 and MOV videos are accepted`)
+      throw new Error(
+        `«\u00a0${post.name}\u00a0»\u00a0: seules les vidéos MP4 et MOV sont acceptées`
+      )
     if (blob.size > MAX_SIZE)
-      throw new Error(`“${post.name}” is too large (max 300 MB)`)
+      throw new Error(
+        `«\u00a0${post.name}\u00a0» est trop volumineuse (300\u00a0Mo maximum)`
+      )
 
     files.push(blob)
     videos.push({

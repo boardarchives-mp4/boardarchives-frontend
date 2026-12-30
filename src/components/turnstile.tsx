@@ -13,6 +13,7 @@ type TurnstileApi = {
     el: HTMLElement,
     options: {
       sitekey: string
+      language?: string
       theme?: "light" | "dark" | "auto"
       callback: (token: string) => void
       "expired-callback": () => void
@@ -38,7 +39,7 @@ function loadTurnstile() {
     script.onload = () => resolve(window.turnstile!)
     script.onerror = () => {
       loading = null
-      reject(new Error("Couldn't load the anti-spam check"))
+      reject(new Error("Impossible de charger la vérification anti-spam"))
     }
     document.head.appendChild(script)
   })
@@ -77,6 +78,7 @@ export function Turnstile({
         if (cancelled || !container.current) return
         widget.current = api.render(container.current, {
           sitekey: SITE_KEY,
+          language: "fr",
           theme: theme === "system" ? "auto" : theme,
           callback: (token) => callback.current(token),
           "expired-callback": () => callback.current(null),

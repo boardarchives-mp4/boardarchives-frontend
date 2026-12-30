@@ -42,7 +42,7 @@ export function VideoList({ onUnauthorized }: { onUnauthorized: () => void }) {
       {list.error && <p className="text-sm text-destructive">{list.error}</p>}
       {!list.loading && !list.error && list.items.length === 0 && (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          No {humanize(status).toLowerCase()} videos.
+          Aucune vidéo avec ce statut.
         </p>
       )}
 
@@ -66,7 +66,7 @@ export function VideoList({ onUnauthorized }: { onUnauthorized: () => void }) {
           {list.loading && (
             <Loader2Icon data-icon="inline-start" className="animate-spin" />
           )}
-          Load more
+          Afficher plus
         </Button>
       )}
 
@@ -100,7 +100,8 @@ function VideoRow({ video, onOpen }: { video: Video; onOpen: () => void }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{video.boulder_name}</p>
         <p className="truncate text-sm text-muted-foreground">
-          {meta} · @{video.instagram_username}
+          {meta}
+          {video.instagram_username && ` · @${video.instagram_username}`}
         </p>
       </div>
       <div className="hidden shrink-0 text-right text-xs text-muted-foreground sm:block">
@@ -132,7 +133,7 @@ export function Toolbar({
         onValueChange={(v) => v && onChange(v)}
         items={options.map((o) => ({ value: o, label: humanize(o) }))}
       >
-        <SelectTrigger className="w-52" aria-label="Status">
+        <SelectTrigger className="w-52" aria-label="Statut">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -148,7 +149,7 @@ export function Toolbar({
         size="icon"
         onClick={onReload}
         disabled={loading}
-        aria-label="Refresh"
+        aria-label="Actualiser"
       >
         <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
       </Button>

@@ -108,6 +108,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '507':
+          description: The storage limit is reached. No video was created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         default:
           $ref: '#/components/responses/UnexpectedError'
 
@@ -356,7 +362,7 @@ paths:
       tags: [Moderation]
       operationId: rejectVideo
       summary: Reject a video
-      description: Only allowed from `pending_review`.
+      description: Only allowed from `pending_review`. The files of the video are deleted.
       requestBody:
         required: true
         content:
@@ -558,12 +564,13 @@ components:
   schemas:
     CreateUploadRequest:
       type: object
-      required: [instagram_username, videos, turnstile_token, consent]
+      required: [videos, turnstile_token, consent]
       properties:
         instagram_username:
           type: string
           pattern: '^[A-Za-z0-9._]{1,30}$'
-          description: Without the leading `@`. Credited in the caption.
+          nullable: true
+          description: Optional. Without the leading `@`. Credited in the caption.
           example: alex.climbs
         videos:
           type: array
@@ -587,7 +594,7 @@ components:
 
     UploadVideo:
       type: object
-      required: [content_type, size_bytes, boulder_name, grade, board_id, angle]
+      required: [content_type, size_bytes, boulder_name, board_id, angle]
       properties:
         content_type:
           type: string
@@ -645,8 +652,10 @@ components:
 
     Grade:
       type: string
-      description: Font grade with its V-scale equivalent.
+      nullable: true
+      description: Font grade with its V-scale equivalent. Null if the uploader did not give one.
       enum:
+        - null
         - 4/V0
         - 5/V1
         - 5+/V2
@@ -840,6 +849,8 @@ components:
           $ref: '#/components/schemas/VideoStatus'
         instagram_username:
           type: string
+          nullable: true
+          description: Null if the uploader did not give one.
         boulder_name:
           type: string
         grade:
