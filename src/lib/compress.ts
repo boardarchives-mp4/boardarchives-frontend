@@ -17,11 +17,13 @@ const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
 /**
  * Re-encodes a video to H.264/AAC MP4 at up to 720p, in the browser.
  * Returns null when the browser can't decode the file, or when the result
- * wouldn't be smaller: the caller then sends the original.
+ * wouldn't be smaller: the caller then sends the original. Also returns null
+ * when aborted.
  */
 export async function compressVideo(
   file: File,
-  onProgress: (progress: number) => void
+  onProgress: (progress: number) => void,
+  signal: AbortSignal
 ): Promise<Blob | null> {
   const input = new Input({
     source: new BlobSource(file),
@@ -54,6 +56,8 @@ export async function compressVideo(
       console.warn("Can't compress", file.name, conversion.discardedTracks)
       return null
     }
+    if (signal.aborted) return null
+    signal.addEventListener("abort", () => void conversion.cancel())
     conversion.onProgress = onProgress
     await conversion.execute()
 
@@ -61,7 +65,8 @@ export async function compressVideo(
     if (!buffer || buffer.byteLength >= file.size) return null
     return new Blob([buffer], { type: "video/mp4" })
   } catch (error) {
-    console.warn("Compression failed for", file.name, error)
+    if (!signal.aborted)
+      console.warn("Compression failed for", file.name, error)
     return null
   } finally {
     input.dispose()

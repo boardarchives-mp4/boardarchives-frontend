@@ -4,6 +4,7 @@ import {
   putFile,
   type UploadVideo,
 } from "@/lib/api"
+import { compressedVideo } from "@/lib/compress-queue"
 import type { Post } from "@/lib/posts"
 
 export type SubmitStatus =
@@ -15,27 +16,29 @@ export type SubmitStatus =
       name: string
       progress: number
     }
+  | { step: "captcha" }
+  | { step: "sending" }
   | { step: "finishing" }
   | { step: "done" }
-  | { step: "error"; message: string }
+  // canRetry: the videos are compressed, only the request has to be sent again.
+  | { step: "error"; message: string; canRetry?: boolean }
+
+/** Compressed videos, ready to be declared and uploaded. */
+export type PreparedPosts = { files: Blob[]; videos: UploadVideo[] }
 
 const MAX_SIZE = 300_000_000 // CreateUploadRequest size_bytes maximum
 const ALLOWED_TYPES = ["video/mp4", "video/quicktime"] as const
 
 /**
- * Compresses every video, declares the submission (one Turnstile token for
- * all videos), PUTs each file to its presigned URL, then confirms each one.
+ * Waits for the compression of every video, started when each one was added
+ * (see compress-queue.ts). Done before the captcha, because Turnstile tokens
+ * expire after 5 minutes and compression can take longer.
  */
-export async function submitPosts(
-  username: string | null,
+export async function preparePosts(
   posts: (Post | null)[],
-  turnstileToken: string,
   onStatus: (status: SubmitStatus) => void
-) {
+): Promise<PreparedPosts> {
   const filled = posts.filter((p): p is Post => p !== null)
-  // Loaded on demand: the encoder is large and only needed at submit time.
-  const { compressVideo } = await import("@/lib/compress")
-
   const files: Blob[] = []
   const videos: UploadVideo[] = []
   for (const [n, post] of filled.entries()) {
@@ -45,8 +48,7 @@ export async function submitPosts(
       total: filled.length,
       name: post.name,
     } as const
-    onStatus({ ...status, progress: 0 })
-    const compressed = await compressVideo(post.video, (progress) =>
+    const compressed = await compressedVideo(post.video, (progress) =>
       onStatus({ ...status, progress })
     )
     const blob = compressed ?? post.video
@@ -71,6 +73,20 @@ export async function submitPosts(
     })
   }
 
+  return { files, videos }
+}
+
+/**
+ * Declares the submission (one Turnstile token for all videos), PUTs each file
+ * to its presigned URL, then confirms each one.
+ */
+export async function sendPosts(
+  username: string | null,
+  { files, videos }: PreparedPosts,
+  turnstileToken: string,
+  onStatus: (status: SubmitStatus) => void
+) {
+  onStatus({ step: "sending" })
   const created = await createUpload({
     instagram_username: username,
     videos,
@@ -82,8 +98,8 @@ export async function submitPosts(
     const status = {
       step: "uploading",
       current: n + 1,
-      total: filled.length,
-      name: filled[n].name,
+      total: videos.length,
+      name: videos[n].boulder_name,
     } as const
     onStatus({ ...status, progress: 0 })
     await putFile(upload, files[n], (progress) =>

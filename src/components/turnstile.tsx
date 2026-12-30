@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
+import { useEffect, useRef } from "react"
 
 import { useTheme } from "@/components/theme-provider"
 
@@ -20,7 +20,6 @@ type TurnstileApi = {
       "error-callback": () => void
     }
   ) => string
-  reset: (id: string) => void
   remove: (id: string) => void
 }
 
@@ -46,30 +45,23 @@ function loadTurnstile() {
   return loading
 }
 
-export type TurnstileHandle = { reset: () => void }
-
-/** Calls onToken with a fresh token, or null when it expires or is reset. */
+/** Calls onToken with a fresh token, or null when it expires. */
 export function Turnstile({
   onToken,
-  ref,
+  onLoadError,
 }: {
   onToken: (token: string | null) => void
-  ref?: Ref<TurnstileHandle>
+  onLoadError: (error: Error) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
   const widget = useRef<string | null>(null)
   const callback = useRef(onToken)
+  const loadError = useRef(onLoadError)
   useEffect(() => {
     callback.current = onToken
+    loadError.current = onLoadError
   })
   const { theme } = useTheme()
-
-  useImperativeHandle(ref, () => ({
-    reset() {
-      callback.current(null)
-      if (widget.current) window.turnstile?.reset(widget.current)
-    },
-  }))
 
   useEffect(() => {
     let cancelled = false
@@ -85,7 +77,9 @@ export function Turnstile({
           "error-callback": () => callback.current(null),
         })
       })
-      .catch(() => callback.current(null))
+      .catch((error: Error) => {
+        if (!cancelled) loadError.current(error)
+      })
     return () => {
       cancelled = true
       if (widget.current) window.turnstile?.remove(widget.current)
