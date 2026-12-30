@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 
 import { PostDialog } from "@/components/post-dialog"
+import { SongPicker } from "@/components/song-picker"
 import { SubmitDialog } from "@/components/submit-dialog"
 import { StatusLine } from "@/components/submit-status"
 import { VideoDialog } from "@/components/video-dialog"
@@ -20,6 +21,7 @@ import {
   cancelVideo,
   enqueueVideo,
 } from "@/lib/compress-queue"
+import type { SongRef } from "@/lib/api"
 import { MAX_POSTS, postMeta, visibleCells, type Post } from "@/lib/posts"
 import {
   preparePosts,
@@ -34,6 +36,7 @@ export function App() {
   const [posts, setPosts] = useState<(Post | null)[]>(() =>
     Array(MAX_POSTS).fill(null)
   )
+  const [song, setSong] = useState<SongRef | null>(null)
   const [openIndex, setOpenIndex] = useState<number | null>(null)
   const [dialogIndex, setDialogIndex] = useState(0)
   const [watchIndex, setWatchIndex] = useState<number | null>(null)
@@ -97,15 +100,22 @@ export function App() {
   async function send(token: string) {
     if (!prepared.current) return
     try {
-      await sendPosts(username || null, prepared.current, token, (next) => {
-        setStatus(next)
-        // The API accepted the request: the uploads continue on the page.
-        if (next.step === "uploading") closeConfirm()
-      })
+      await sendPosts(
+        username || null,
+        prepared.current,
+        song?.id ?? null,
+        token,
+        (next) => {
+          setStatus(next)
+          // The API accepted the request: the uploads continue on the page.
+          if (next.step === "uploading") closeConfirm()
+        }
+      )
       // Start over, so the same videos can't be sent twice by accident.
       for (const p of posts) if (p) URL.revokeObjectURL(p.videoUrl)
       cancelAllVideos()
       setPosts(Array(MAX_POSTS).fill(null))
+      setSong(null)
       setSubmitted(false)
     } catch (error) {
       fail(error)
@@ -163,6 +173,15 @@ export function App() {
             </p>
           )}
         </div>
+
+        {filled === 1 && <SongPicker value={song} onChange={setSong} />}
+        {filled > 1 && (
+          <p className="text-sm text-muted-foreground">
+            Les vidéos seront publiées ensemble, dans un carrousel.
+            {song &&
+              ` La chanson «\u00a0${song.title}\u00a0» ne sera pas ajoutée\u00a0: ce n’est possible qu’avec une seule vidéo.`}
+          </p>
+        )}
 
         <div className="grid grid-cols-3 gap-1">
           {posts.slice(0, visibleCells(posts)).map((post, i) => (

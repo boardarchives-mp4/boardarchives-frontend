@@ -12,9 +12,15 @@ info:
     1. `GET /boards` lists the boards a video can be tagged with.
     2. `POST /uploads` creates the submission and returns one presigned R2 URL
        per video, plus an upload token valid for all of them.
+       `GET /songs` finds a song for a submission of one video.
     3. The browser sends each file to its URL with `PUT`.
     4. `POST /uploads/{videoId}/complete` checks a file and queues processing.
     5. `GET /uploads/{videoId}` lets the uploader follow the status.
+
+    ## Instagram posts
+    A submission is approved as a whole, after rejecting the videos that should
+    not be posted. The videos approved together make one post: a Reel for one
+    video, with an optional song, or a carousel for several, without song.
 
     ## Video lifecycle
     `pending_upload` → `processing` → `pending_review` → `approved` →
@@ -63,6 +69,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BoardList'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /songs:
+    get:
+      tags: [Uploads]
+      operationId: searchSongs
+      summary: Search Instagram's song catalog
+      security: []
+      parameters:
+        - name: q
+          in: query
+          description: Title or artist. Without it, the trending songs are returned.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Matching songs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SongList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            Songs are not available with the server's Instagram settings
+            (`/problems/songs-unavailable`). Hide the song field.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         default:
           $ref: '#/components/responses/UnexpectedError'
 
@@ -323,14 +364,40 @@ paths:
         default:
           $ref: '#/components/responses/UnexpectedError'
 
-  /moderation/videos/{videoId}/approve:
+  /moderation/submissions/{submissionId}:
     parameters:
-      - $ref: '#/components/parameters/VideoId'
+      - $ref: '#/components/parameters/SubmissionId'
+    get:
+      tags: [Moderation]
+      operationId: getSubmission
+      summary: Get the videos of a submission with their preview URLs
+      responses:
+        '200':
+          description: The submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /moderation/submissions/{submissionId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionId'
     post:
       tags: [Moderation]
-      operationId: approveVideo
-      summary: Approve a video and queue it for Instagram
-      description: Only allowed from `pending_review`.
+      operationId: approveSubmission
+      summary: Approve the videos of a submission and queue their post
+      description: |
+        Makes one Instagram post of all the videos in `pending_review`. Reject
+        the unwanted ones first. Answers 409 `/problems/submission-not-ready`
+        while other videos are in `pending_upload` or `processing`, and 409
+        `/problems/invalid-state` if `video_ids` are not exactly the videos in
+        `pending_review`.
       requestBody:
         required: true
         content:
@@ -343,7 +410,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Video'
+                $ref: '#/components/schemas/Submission'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -394,7 +461,9 @@ paths:
       tags: [Moderation]
       operationId: retryVideo
       summary: Retry the failed step
-      description: Only allowed from `processing_failed` or `publishing_failed`.
+      description: |
+        Only allowed from `processing_failed` or `publishing_failed`. A failed
+        publication is retried for all the videos of the post.
       responses:
         '202':
           description: Job queued again.
@@ -453,8 +522,8 @@ paths:
       operationId: resolveTakedownRequest
       summary: Close a removal request
       description: |
-        Records the decision. With `removed`, the linked video is set to
-        `removed` and its stored files are deleted. A moderator deletes the
+        Records the decision. With `removed`, the linked video and the others of
+        its post are set to `removed` and their stored files are deleted. A moderator deletes the
         Instagram post by hand first.
       requestBody:
         required: true
@@ -496,6 +565,13 @@ components:
   parameters:
     VideoId:
       name: videoId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SubmissionId:
+      name: submissionId
       in: path
       required: true
       schema:
@@ -578,6 +654,13 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/UploadVideo'
+        song_id:
+          type: string
+          nullable: true
+          description: |
+            Optional. The `id` of a song from `GET /songs`, added to the Reel.
+            Only with a single video. A moderator can change it.
+          example: '587784541076604'
         message:
           type: string
           maxLength: 500
@@ -719,6 +802,35 @@ components:
             - { id: personal, name: Personal, angle: null }
             - { id: outdoor, name: Outdoor, angle: null }
 
+    SongList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, title, artist, duration_seconds, cover_url, preview_url]
+            properties:
+              id:
+                type: string
+              title:
+                type: string
+              artist:
+                type: string
+              duration_seconds:
+                type: number
+                format: double
+              cover_url:
+                type: string
+                format: uri
+                nullable: true
+              preview_url:
+                type: string
+                format: uri
+                nullable: true
+                description: Audio file to listen to. Expires after about a day.
+
     PresignedUpload:
       type: object
       required: [url, method, headers, expires_at]
@@ -835,6 +947,7 @@ components:
         - grade
         - board
         - angle
+        - song
         - size_bytes
         - created_at
         - updated_at
@@ -866,6 +979,18 @@ components:
         angle:
           type: integer
           nullable: true
+        song:
+          type: object
+          nullable: true
+          description: Song added to the Reel, chosen by the uploader until a moderator approves.
+          required: [id, title, artist]
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            artist:
+              type: string
         message:
           type: string
           nullable: true
@@ -930,6 +1055,19 @@ components:
               nullable: true
               description: Why the last job failed.
 
+    Submission:
+      type: object
+      required: [id, videos]
+      properties:
+        id:
+          type: string
+          format: uuid
+        videos:
+          type: array
+          description: In the order they were submitted, which is that of the carousel.
+          items:
+            $ref: '#/components/schemas/VideoDetail'
+
     VideoPage:
       type: object
       required: [items, next_cursor]
@@ -945,8 +1083,22 @@ components:
 
     ApproveRequest:
       type: object
-      required: [caption]
+      required: [video_ids, caption]
       properties:
+        video_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: All the videos of the submission in `pending_review`, as seen by the moderator.
+          items:
+            type: string
+            format: uuid
+        song_id:
+          type: string
+          nullable: true
+          description: |
+            Omit it to keep the uploader's song, null to remove it, or the `id`
+            of a song from `GET /songs` to replace it. Only with a single video.
         caption:
           type: string
           maxLength: 2200

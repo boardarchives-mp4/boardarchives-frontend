@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { CheckIcon, ExternalLinkIcon, Loader2Icon, XIcon } from "lucide-react"
 
+import { SongPicker } from "@/components/song-picker"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,16 +22,19 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import {
   ApiError,
-  approveVideo,
+  approveSubmission,
+  getSubmission,
   getVideo,
   humanize,
   rejectVideo,
   REJECTION_REASONS,
   retryVideo,
   type RejectionReason,
+  type SongRef,
+  type Submission,
   type Video,
-  type VideoDetail,
 } from "@/lib/api"
+import { defaultCaption } from "@/moderation/caption"
 import {
   formatDate,
   formatDuration,
@@ -38,14 +42,17 @@ import {
   StatusBadge,
 } from "@/moderation/format"
 
+const MAX_CAPTION = 2200
+
 type Props = {
   videoId: string | null
   onOpenChange: (open: boolean) => void
   onUnauthorized: () => void
-  /** Called with the updated video after approve, reject or retry. */
+  /** Called with each video of the submission after approve, reject or retry. */
   onChanged: (video: Video) => void
 }
 
+/** Reviews the submission of a video, starting with that video. */
 export function ReviewDialog({ videoId, onOpenChange, ...props }: Props) {
   return (
     <Dialog open={videoId !== null} onOpenChange={onOpenChange}>
@@ -72,10 +79,14 @@ function Review({
   videoId: string
   onClose: () => void
 }) {
-  const [video, setVideo] = useState<VideoDetail | null>(null)
+  const [submission, setSubmission] = useState<Submission | null>(null)
+  const [selectedId, setSelectedId] = useState(videoId)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<"view" | "reject">("view")
-  const [caption, setCaption] = useState("")
+  // Null until edited: the suggestion then follows the videos left to post.
+  const [editedCaption, setEditedCaption] = useState<string | null>(null)
+  // Undefined until changed: the uploader's song is kept.
+  const [newSong, setNewSong] = useState<SongRef | null | undefined>()
   const [reason, setReason] = useState<RejectionReason | null>(null)
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
@@ -85,10 +96,9 @@ function Review({
   useEffect(() => {
     let cancelled = false
     getVideo(videoId)
-      .then((v) => {
-        if (cancelled) return
-        setVideo(v)
-        setCaption((c) => c || v.caption || defaultCaption(v))
+      .then((v) => getSubmission(v.submission_id))
+      .then((s) => {
+        if (!cancelled) setSubmission(s)
       })
       .catch((e: ApiError) => {
         if (cancelled) return
@@ -100,13 +110,27 @@ function Review({
     }
   }, [videoId, reloads, onUnauthorized])
 
-  async function run(action: () => Promise<Video>) {
+  function select(id: string) {
+    setSelectedId(id)
+    setMode("view")
+    setReason(null)
+    setNote("")
+    setActionError(null)
+  }
+
+  async function run(submissionId: string, action: () => Promise<unknown>) {
     setBusy(true)
     setActionError(null)
     try {
-      const updated = await action()
-      onChanged(updated)
-      onClose()
+      await action()
+      // An action can change several videos of the submission.
+      const updated = await getSubmission(submissionId)
+      updated.videos.forEach(onChanged)
+      const next = updated.videos.find((v) => v.status === "pending_review")
+      if (!next) return onClose()
+      setSubmission(updated)
+      select(next.id)
+      setBusy(false)
     } catch (err) {
       const e = err as ApiError
       if (e.status === 401) return onUnauthorized()
@@ -131,7 +155,8 @@ function Review({
       </>
     )
 
-  if (!video)
+  const video = submission?.videos.find((v) => v.id === selectedId)
+  if (!submission || !video)
     return (
       <div className="flex justify-center py-16">
         <DialogTitle className="sr-only">Chargement de la vidéo</DialogTitle>
@@ -146,6 +171,24 @@ function Review({
   ]
     .filter(Boolean)
     .join(" · ")
+  const several = submission.videos.length > 1
+  // What approving would post.
+  const pending = submission.videos.filter((v) => v.status === "pending_review")
+  const notReady = submission.videos.filter(
+    (v) => v.status === "pending_upload" || v.status === "processing"
+  ).length
+  const caption = editedCaption ?? defaultCaption(pending)
+  const song = newSong === undefined ? (pending[0]?.song ?? null) : newSong
+  const approve = () =>
+    approveSubmission(submission.id, {
+      video_ids: pending.map((v) => v.id),
+      caption,
+      // Left out when unchanged, and for carousels, which have no song.
+      song_id:
+        pending.length > 1 || newSong === undefined
+          ? undefined
+          : (newSong?.id ?? null),
+    })
   const reviewable = video.status === "pending_review"
   const retryable =
     video.status === "processing_failed" || video.status === "publishing_failed"
@@ -175,8 +218,32 @@ function Review({
         </DialogDescription>
       </DialogHeader>
 
+      {several && (
+        <div className="flex flex-wrap gap-1">
+          {submission.videos.map((v, i) => (
+            <Button
+              key={v.id}
+              size="sm"
+              variant={v.id === video.id ? "default" : "outline"}
+              aria-pressed={v.id === video.id}
+              disabled={busy}
+              onClick={() => select(v.id)}
+              title={`${v.boulder_name} — ${humanize(v.status)}`}
+              className={
+                v.status === "pending_review" ? undefined : "opacity-60"
+              }
+            >
+              <span className="max-w-32 truncate">
+                {i + 1}. {v.boulder_name}
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
+
       {video.preview_url ? (
         <video
+          key={video.id}
           src={video.preview_url}
           controls
           playsInline
@@ -200,6 +267,11 @@ function Review({
             .filter(Boolean)
             .join(" · ")}
         </Detail>
+        {video.song && !reviewable && (
+          <Detail label="Chanson">
+            {[video.song.title, video.song.artist].filter(Boolean).join(" · ")}
+          </Detail>
+        )}
         {video.message && (
           <Detail label="Message">
             <span className="whitespace-pre-wrap">{video.message}</span>
@@ -235,17 +307,62 @@ function Review({
 
       {reviewable && mode === "view" && (
         <div className="grid gap-1.5">
-          <Label htmlFor="caption">Légende Instagram</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="caption">
+              {pending.length > 1
+                ? `Légende du carrousel (${pending.length} vidéos)`
+                : "Légende Instagram"}
+            </Label>
+            {editedCaption !== null && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditedCaption(null)}
+              >
+                Rétablir la suggestion
+              </Button>
+            )}
+          </div>
           <Textarea
             id="caption"
             value={caption}
-            maxLength={2200}
-            onChange={(e) => setCaption(e.target.value)}
+            // No maxLength: a long suggestion must stay editable.
+            aria-invalid={caption.length > MAX_CAPTION || undefined}
+            onChange={(e) => setEditedCaption(e.target.value)}
             className="max-h-48"
           />
-          <p className="text-right text-xs text-muted-foreground">
-            {caption.length} / 2200
+          <p
+            className={
+              caption.length > MAX_CAPTION
+                ? "text-right text-xs text-destructive"
+                : "text-right text-xs text-muted-foreground"
+            }
+          >
+            {caption.length} / {MAX_CAPTION}
           </p>
+        </div>
+      )}
+
+      {reviewable && mode === "view" && pending.length === 1 && (
+        <SongPicker value={song} onChange={setNewSong} />
+      )}
+
+      {reviewable && mode === "view" && notReady > 0 && (
+        <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+          <p>
+            {notReady > 1
+              ? `${notReady} vidéos de cet envoi ne sont pas encore prêtes.`
+              : "Une vidéo de cet envoi n’est pas encore prête."}{" "}
+            La publication sera possible ensuite.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => setReloads((n) => n + 1)}
+          >
+            Actualiser
+          </Button>
         </div>
       )}
 
@@ -302,14 +419,16 @@ function Review({
                 onClick={() => setMode("reject")}
               >
                 <XIcon data-icon="inline-start" />
-                Refuser…
+                {several ? "Refuser cette vidéo…" : "Refuser…"}
               </Button>
               <Button
-                disabled={busy}
-                onClick={() => run(() => approveVideo(video.id, caption))}
+                disabled={busy || notReady > 0 || caption.length > MAX_CAPTION}
+                onClick={() => run(submission.id, approve)}
               >
                 <BusyIcon busy={busy} icon={<CheckIcon />} />
-                Approuver et publier
+                {pending.length > 1
+                  ? `Publier le carrousel (${pending.length} vidéos)`
+                  : "Approuver et publier"}
               </Button>
             </>
           )}
@@ -325,7 +444,9 @@ function Review({
               <Button
                 variant="destructive"
                 disabled={busy || !reason}
-                onClick={() => run(() => rejectVideo(video.id, reason!, note))}
+                onClick={() =>
+                  run(submission.id, () => rejectVideo(video.id, reason!, note))
+                }
               >
                 <BusyIcon busy={busy} icon={<XIcon />} />
                 Refuser
@@ -335,7 +456,7 @@ function Review({
           {retryable && (
             <Button
               disabled={busy}
-              onClick={() => run(() => retryVideo(video.id))}
+              onClick={() => run(submission.id, () => retryVideo(video.id))}
             >
               <BusyIcon busy={busy} />
               Relancer{" "}
@@ -369,11 +490,4 @@ function BusyIcon({ busy, icon }: { busy: boolean; icon?: React.ReactNode }) {
   if (busy)
     return <Loader2Icon data-icon="inline-start" className="animate-spin" />
   return icon ? <span data-icon="inline-start">{icon}</span> : null
-}
-
-function defaultCaption(v: VideoDetail) {
-  const angle = v.angle !== null ? ` @ ${v.angle}°` : ""
-  const grade = v.grade ? ` (${v.grade})` : ""
-  const credit = v.instagram_username ? `\n🎥 @${v.instagram_username}` : ""
-  return `${v.boulder_name}${grade} sur ${v.board.name}${angle}${credit}`
 }

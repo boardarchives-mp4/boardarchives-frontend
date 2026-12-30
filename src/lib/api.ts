@@ -21,9 +21,19 @@ export type UploadVideo = {
   angle: number | null
 }
 
+export type SongRef = { id: string; title: string; artist: string }
+
+export type Song = SongRef & {
+  duration_seconds: number
+  cover_url: string | null
+  preview_url: string | null
+}
+
 export type CreateUploadRequest = {
   instagram_username?: string | null
   videos: UploadVideo[]
+  /** Only with a single video. */
+  song_id?: string | null
   message?: string
   turnstile_token: string
   consent: true
@@ -82,6 +92,7 @@ export type Video = {
   grade?: string | null
   board: { id: string; name: string }
   angle: number | null
+  song: SongRef | null
   message?: string | null
   size_bytes: number
   duration_seconds?: number | null
@@ -101,6 +112,9 @@ export type VideoDetail = Video & {
   rejection_note?: string | null
   last_error?: string | null
 }
+
+/** Its videos are in the order of the carousel. */
+export type Submission = { id: string; videos: VideoDetail[] }
 
 export const REJECTION_REASONS = [
   "off_topic",
@@ -208,6 +222,10 @@ const query = (params: Record<string, string | number | undefined>) => {
 export const listBoards = () =>
   request<{ items: Board[] }>("/boards").then((r) => r.items)
 
+/** The trending songs when `q` is empty. */
+export const searchSongs = (q: string) =>
+  request<{ items: Song[] }>(`/songs${query({ q })}`).then((r) => r.items)
+
 export const createUpload = (body: CreateUploadRequest) =>
   request<CreateUploadResponse>("/uploads", { method: "POST", json: body })
 
@@ -266,10 +284,20 @@ export const listVideos = (status: VideoStatus, cursor?: string) =>
 export const getVideo = (id: string) =>
   request<VideoDetail>(`/moderation/videos/${id}`)
 
-export const approveVideo = (id: string, caption: string) =>
-  request<Video>(`/moderation/videos/${id}/approve`, {
+export const getSubmission = (id: string) =>
+  request<Submission>(`/moderation/submissions/${id}`)
+
+/**
+ * Makes one post of `video_ids`, which must be all the videos to review.
+ * Without `song_id` the uploader's song is kept; null removes it.
+ */
+export const approveSubmission = (
+  id: string,
+  body: { video_ids: string[]; caption: string; song_id?: string | null }
+) =>
+  request<Submission>(`/moderation/submissions/${id}/approve`, {
     method: "POST",
-    json: { caption },
+    json: body,
   })
 
 export const rejectVideo = (

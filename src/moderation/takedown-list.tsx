@@ -237,7 +237,7 @@ function ResolveForm({
         </DialogTitle>
         <DialogDescription>
           {remove
-            ? "Supprimez d’abord la publication Instagram à la main. La vidéo sera ensuite marquée comme retirée et ses fichiers stockés seront supprimés."
+            ? "Supprimez d’abord la publication Instagram à la main. Toutes les vidéos de cette publication seront ensuite marquées comme retirées et leurs fichiers stockés seront supprimés."
             : "La vidéo reste publiée."}
         </DialogDescription>
       </DialogHeader>

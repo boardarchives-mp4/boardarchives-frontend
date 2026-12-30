@@ -83,6 +83,7 @@ export async function preparePosts(
 export async function sendPosts(
   username: string | null,
   { files, videos }: PreparedPosts,
+  songId: string | null,
   turnstileToken: string,
   onStatus: (status: SubmitStatus) => void
 ) {
@@ -90,6 +91,8 @@ export async function sendPosts(
   const created = await createUpload({
     instagram_username: username,
     videos,
+    // Instagram has no songs on carousels.
+    song_id: videos.length === 1 ? songId : null,
     turnstile_token: turnstileToken,
     consent: true,
   })
